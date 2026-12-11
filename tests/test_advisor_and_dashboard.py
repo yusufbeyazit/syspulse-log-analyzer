@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import urllib.error
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -58,26 +58,29 @@ class AdvisorAndDashboardTests(unittest.TestCase):
         self.assertIn("[EMAIL]", scrubbed)
         self.assertIn("[MAC]", scrubbed)
 
-    def test_summarize_incident_offline_without_keys(self) -> None:
+    def test_summarize_incident_offline_without_keys_en_and_tr(self) -> None:
         clean_env = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "OPENAI_API_KEY")}
         with patch.dict(os.environ, clean_env, clear=True):
-            ok, msg = llm_advisor.summarize_incident("Kural: disk_critical")
-        self.assertFalse(ok)
-        self.assertIn("API anahtarı tanımlı değil", msg)
+            ok_en, msg_en = llm_advisor.summarize_incident("Rule: disk_critical", lang="en")
+            ok_tr, msg_tr = llm_advisor.summarize_incident("Kural: disk_critical", lang="tr")
+        self.assertFalse(ok_en)
+        self.assertIn("API key not set", msg_en)
+        self.assertFalse(ok_tr)
+        self.assertIn("API anahtarı tanımlı değil", msg_tr)
 
     def test_summarize_incident_mocked_gemini_and_error(self) -> None:
         with patch.dict(os.environ, {"GEMINI_API_KEY": "secret-test-key"}, clear=False):
-            with patch("urllib.request.urlopen", return_value=_FakeGeminiHTTPResponse("Kok neden: disk dolu.")):
-                ok, text = llm_advisor.summarize_incident("Kural: disk_critical")
+            with patch("urllib.request.urlopen", return_value=_FakeGeminiHTTPResponse("Root cause: disk full.")):
+                ok, text = llm_advisor.summarize_incident("Rule: disk_critical", lang="en")
                 self.assertTrue(ok)
-                self.assertEqual(text, "Kok neden: disk dolu.")
+                self.assertEqual(text, "Root cause: disk full.")
 
             with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("timeout")):
-                ok_err, err_msg = llm_advisor.summarize_incident("Kural: disk_critical")
+                ok_err, err_msg = llm_advisor.summarize_incident("Rule: disk_critical", lang="en")
                 self.assertFalse(ok_err)
                 self.assertNotIn("secret-test-key", err_msg)
 
-    def test_load_dashboard_data_empty_and_seeded(self) -> None:
+    def test_load_dashboard_data_empty_and_seeded_sorted(self) -> None:
         empty = dashboard.load_dashboard_data(self.db_path, window_hours=24)
         self.assertTrue(empty["metrics_df"].empty)
         self.assertTrue(empty["events_df"].empty)
@@ -89,10 +92,15 @@ class AdvisorAndDashboardTests(unittest.TestCase):
             with conn:
                 conn.executescript(SCHEMA_SQL)
                 simulator.seed_scenarios(conn, now_dt=now)
-        analyzer.run_analysis(db_path=self.db_path, window_hours=24, cooldown_minutes=30, now_dt=now)
+        analyzer.run_analysis(db_path=self.db_path, window_hours=24, cooldown_minutes=30, now_dt=now, lang="en")
 
         populated = dashboard.load_dashboard_data(self.db_path, window_hours=24)
-        self.assertEqual(len(populated["fleet_df"]), 3)
+        fleet_df = populated["fleet_df"]
+        self.assertEqual(len(fleet_df), 14)
+        statuses = fleet_df["durum"].tolist()
+        self.assertEqual(statuses[:3], ["CRITICAL", "CRITICAL", "CRITICAL"])
+        self.assertEqual(statuses[3:5], ["WARNING", "WARNING"])
+        self.assertEqual(statuses[5:], ["HEALTHY"] * 9)
         self.assertGreater(len(populated["alerts_df"]), 0)
         self.assertFalse(populated["hourly_errors_df"].empty)
 

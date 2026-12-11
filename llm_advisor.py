@@ -31,26 +31,38 @@ def build_masked_incident_payload(
     alert: dict,
     recent_events: list[dict],
     known_hosts: Iterable[str] = (),
+    lang: str = "en",
 ) -> str:
     """Build a PII-scrubbed incident bundle safe to inspect before external LLM calls."""
     hosts = list(known_hosts)
     if alert.get("host"):
         hosts.append(str(alert["host"]))
 
-    lines = [
-        f"Kural: {alert.get('rule_key', 'unknown')} | Seviye: {alert.get('severity', 'unknown')} | Sunucu: [HOST]",
-        f"Özet: {sanitize_text(str(alert.get('summary', '')), hosts)}",
-        f"Kural Önerisi: {sanitize_text(str(alert.get('remediation_hint', '')), hosts)}",
-        "Son İlişkili Olaylar (Maks 5):",
-    ]
-    if not recent_events:
-        lines.append("- Olay kaydı yok.")
+    is_tr = lang == "tr"
+    if is_tr:
+        lines = [
+            f"Kural: {alert.get('rule_key', 'unknown')} | Seviye: {alert.get('severity', 'unknown')} | Sunucu: [HOST]",
+            f"Özet: {sanitize_text(str(alert.get('summary', '')), hosts)}",
+            f"Kural Önerisi: {sanitize_text(str(alert.get('remediation_hint', '')), hosts)}",
+            "Son İlişkili Olaylar (Maks 5):",
+        ]
     else:
+        lines = [
+            f"Rule: {alert.get('rule_key', 'unknown')} | Severity: {alert.get('severity', 'unknown')} | Host: [HOST]",
+            f"Summary: {sanitize_text(str(alert.get('summary', '')), hosts)}",
+            f"Rule Hint: {sanitize_text(str(alert.get('remediation_hint', '')), hosts)}",
+            "Recent Related Events (Max 5):",
+        ]
+
+    if not recent_events:
+        lines.append("- Olay kaydı yok." if is_tr else "- No related events.")
+    else:
+        src_lbl = "Kaynak" if is_tr else "Source"
         for ev in recent_events[:5]:
             msg = sanitize_text(str(ev.get("message_summary", "")), hosts)
             lines.append(
                 f"- [{ev.get('level', '')}] EventID={ev.get('event_id', '')} | "
-                f"Kaynak={ev.get('provider', '')} | {msg}"
+                f"{src_lbl}={ev.get('provider', '')} | {msg}"
             )
     return "\n".join(lines)
 
@@ -66,14 +78,23 @@ def _post_json(url: str, payload: dict, headers: dict[str, str], timeout: int) -
         return json.loads(resp.read().decode("utf-8"))
 
 
-def summarize_incident(masked_payload: str, timeout: int = 15) -> tuple[bool, str]:
+def summarize_incident(masked_payload: str, timeout: int = 15, lang: str = "en") -> tuple[bool, str]:
     """Summarize a pre-masked incident via opt-in Gemini or OpenAI REST API."""
-    prompt = (
-        "Sen kıdemli bir Windows ve veri merkezi sistem mühendisisin. "
-        "Aşağıdaki maskelenmiş olay özetine göre olası kök nedeni ve ilk 3 somut müdahale adımını "
-        "Türkçe olarak en fazla 6 kısa satırda yaz:\n\n"
-        f"{masked_payload}"
-    )
+    is_tr = lang == "tr"
+    if is_tr:
+        prompt = (
+            "Sen kıdemli bir Windows ve veri merkezi sistem mühendisisin. "
+            "Aşağıdaki maskelenmiş olay özetine göre olası kök nedeni ve ilk 3 somut müdahale adımını "
+            "Türkçe olarak en fazla 6 kısa satırda yaz:\n\n"
+            f"{masked_payload}"
+        )
+    else:
+        prompt = (
+            "You are a senior Windows and datacenter systems engineer. "
+            "Based on the masked incident summary below, state the likely root cause and top 3 actionable "
+            "remediation steps in at most 6 concise lines:\n\n"
+            f"{masked_payload}"
+        )
 
     gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if gemini_key:
@@ -84,9 +105,9 @@ def summarize_incident(masked_payload: str, timeout: int = 15) -> tuple[bool, st
             text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
             return True, text
         except urllib.error.HTTPError as exc:
-            return False, f"Gemini API HTTP hatası: {exc.code}"
+            return False, f"Gemini API HTTP hatası: {exc.code}" if is_tr else f"Gemini API HTTP error: {exc.code}"
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, json.JSONDecodeError) as exc:
-            return False, f"Gemini API çağrısı başarısız: {type(exc).__name__}"
+            return False, f"Gemini API çağrısı başarısız: {type(exc).__name__}" if is_tr else f"Gemini API call failed: {type(exc).__name__}"
 
     openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if openai_key:
@@ -97,8 +118,10 @@ def summarize_incident(masked_payload: str, timeout: int = 15) -> tuple[bool, st
             text = data["choices"][0]["message"]["content"].strip()
             return True, text
         except urllib.error.HTTPError as exc:
-            return False, f"OpenAI API HTTP hatası: {exc.code}"
+            return False, f"OpenAI API HTTP hatası: {exc.code}" if is_tr else f"OpenAI API HTTP error: {exc.code}"
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, json.JSONDecodeError) as exc:
-            return False, f"OpenAI API çağrısı başarısız: {type(exc).__name__}"
+            return False, f"OpenAI API çağrısı başarısız: {type(exc).__name__}" if is_tr else f"OpenAI API call failed: {type(exc).__name__}"
 
-    return False, "API anahtarı tanımlı değil (GEMINI_API_KEY veya OPENAI_API_KEY). Deterministik kural sözlüğü çevrimdışı çalışmaya devam eder."
+    if is_tr:
+        return False, "API anahtarı tanımlı değil (GEMINI_API_KEY veya OPENAI_API_KEY). Deterministik kural sözlüğü çevrimdışı çalışmaya devam eder."
+    return False, "API key not set (GEMINI_API_KEY or OPENAI_API_KEY). Deterministic rules continue to run offline."

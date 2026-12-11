@@ -7,8 +7,8 @@ Windows Event Viewer kritik loglarını, sistem kaynak metriklerini ve kritik se
 - [x] Veri toplayıcı (PowerShell Get-WinEvent + Python psutil -> 3 tablolu idempotent SQLite)
 - [x] İstatistiksel anomali tespiti, Windows Event ID kök neden kural sözlüğü ve SQLite alarm tekilleştirme (cooldown)
 - [x] Tek komutluk sentetik çoklu sunucu arıza üreteci + Telegram/Webhook bildirim tetikleyici
-- [x] Tek sayfalık sade Streamlit canlı izleme paneli + isteğe bağlı maskelenmiş (PII temizlenmiş) LLM özeti
-- [ ] 90 saniyelik canlı demo videosu (mimari diyagram ve anonim ekran görüntüleri eklendi)
+- [x] Tek sayfalık Streamlit canlı izleme paneli (EN/TR) + isteğe bağlı maskelenmiş (PII temizlenmiş) LLM özeti
+- [ ] 90 saniyelik canlı demo videosu
 
 ## Mimari Akış
 
@@ -23,11 +23,9 @@ flowchart LR
     F --> G["llm_advisor.py (PII Maskeli AI Özeti)"]
 ```
 
-## Ekran Görüntüleri (Anonimleştirilmiş Sentetik Veri)
+## Ekran Görüntüleri
 
-Tüm ekran görüntüleri gerçek kişisel makine verilerinden tamamen yalıtılmış sentetik `NDC-*` veri merkezi senaryoları üzerinde üretilmiştir; kişisel sunucu adı, IP veya kullanıcı verisi içermez.
-
-### 1. Filo Sağlığı, Saatlik Hata Trendi ve Kaynak Kullanımı
+### 1. Filo Sağlığı, Saatlik Olay Trendi ve Kaynak Kullanımı
 ![SysPulse Genel Bakış ve Filo Sağlığı](docs/screenshots/dashboard-overview.png)
 
 ### 2. Aktif Uyarılar ve PII Maskeli AI Kök Neden Özeti
@@ -38,19 +36,29 @@ Tüm ekran görüntüleri gerçek kişisel makine verilerinden tamamen yalıtıl
 ```powershell
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# Yerel Windows makineden veri toplama ve analiz
 .\.venv\Scripts\python.exe collector.py
-.\.venv\Scripts\python.exe simulator.py
-.\.venv\Scripts\python.exe analyzer.py
-.\.venv\Scripts\python.exe notifier.py --dry-run
+.\.venv\Scripts\python.exe analyzer.py --lang tr
 .\.venv\Scripts\python.exe -m streamlit run dashboard.py
+```
+
+İsteğe bağlı sentetik test verisiyle deneme:
+
+```powershell
+.\.venv\Scripts\python.exe simulator.py
+.\.venv\Scripts\python.exe analyzer.py --lang en
+.\.venv\Scripts\python.exe notifier.py --dry-run
 .\.venv\Scripts\python.exe simulator.py --reset
 ```
+
+`simulator.py --reset` yalnızca sentetik `NDC-*` kayıtlarını temizler, yerel makine kayıtlarına dokunmaz.
 
 ## Güvenlik ve Veri Maskeleme
 
 - Tüm Event ID kök neden kuralları ve eşik/z-score kontrolleri tamamen çevrimdışı çalışır.
 - İsteğe bağlı LLM özeti (`llm_advisor.py`) yalnızca kullanıcı panelden düğmeye bastığında ve `GEMINI_API_KEY` veya `OPENAI_API_KEY` tanımlıysa çalışır.
-- Dış modele asla ham Windows logu gönderilmez; sunucu adları (`[HOST]`), IPv4 adresleri (`[IP]`), MAC adresleri (`[MAC]`), e-postalar (`[EMAIL]`) ve Windows kullanıcı yolları (`[USER]`) gönderim öncesi maskelenip ekranda kullanıcıya gösterilir.
+- Dış modele ham Windows logu gönderilmez; sunucu adları (`[HOST]`), IPv4 adresleri (`[IP]`), MAC adresleri (`[MAC]`), e-postalar (`[EMAIL]`) ve Windows kullanıcı yolları (`[USER]`) gönderim öncesi maskelenir.
 
 ## Testler ve Bildirim Ortam Değişkenleri
 

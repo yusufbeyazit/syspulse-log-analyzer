@@ -46,10 +46,10 @@ class SysPulseEngineTests(unittest.TestCase):
                 )
                 conn.execute(
                     "INSERT INTO event_logs (event_record_id, occurred_at, host, log_name, provider, event_id, level, message_summary, is_synthetic) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
-                    (101, "2026-12-11T11:45:00Z", "REAL-PC", "System", "DnsClient", 1014, "Warning", "Real host DNS timeout",),
+                    (101, "2026-12-11T11:45:00Z", "REAL-PC", "System", "DnsClient", 1014, "Warning", "Real host DNS timeout"),
                 )
                 seeded = simulator.seed_scenarios(conn, now_dt=self.now)
-                self.assertEqual(seeded["hosts"], 3)
+                self.assertEqual(seeded["hosts"], 14)
 
                 res = simulator.reset_synthetic(conn)
                 self.assertGreater(res["metrics_deleted"], 0)
@@ -70,15 +70,19 @@ class SysPulseEngineTests(unittest.TestCase):
             with conn:
                 simulator.seed_scenarios(conn, now_dt=self.now)
 
-        pass1 = analyzer.run_analysis(db_path=self.db_path, window_hours=24, cooldown_minutes=30, now_dt=self.now)
-        self.assertEqual(pass1["hosts"], 3)
+        pass1 = analyzer.run_analysis(db_path=self.db_path, window_hours=24, cooldown_minutes=30, now_dt=self.now, lang="en")
+        self.assertEqual(pass1["hosts"], 14)
         self.assertGreater(pass1["created"], 0)
         self.assertEqual(pass1["suppressed"], 0)
 
         with closing(sqlite3.connect(self.db_path)) as conn:
-            rules = {r[0] for r in conn.execute("SELECT rule_key FROM alerts").fetchall()}
+            rows = conn.execute("SELECT host, rule_key FROM alerts").fetchall()
+        rules = {r[1] for r in rows}
+        alerted_hosts = {r[0] for r in rows}
+
         expected_rules = {
             "disk_critical",
+            "disk_high",
             "disk_bad_block_7",
             "service_down",
             "cpu_spike_zscore",
@@ -86,10 +90,12 @@ class SysPulseEngineTests(unittest.TestCase):
             "ram_critical",
             "unexpected_shutdown_41",
             "unexpected_reboot_6008",
+            "app_fault_1000",
         }
         self.assertTrue(expected_rules.issubset(rules), f"Missing expected rules: {expected_rules - rules}")
+        self.assertEqual(alerted_hosts, {"NDC-DISK-01", "NDC-APP-02", "NDC-SQL-03", "NDC-FILE-02", "NDC-ERP-02"})
 
-        pass2 = analyzer.run_analysis(db_path=self.db_path, window_hours=24, cooldown_minutes=30, now_dt=self.now + timedelta(minutes=5))
+        pass2 = analyzer.run_analysis(db_path=self.db_path, window_hours=24, cooldown_minutes=30, now_dt=self.now + timedelta(minutes=5), lang="en")
         self.assertEqual(pass2["created"], 0)
         self.assertEqual(pass2["suppressed"], pass1["created"])
 
@@ -107,7 +113,7 @@ class SysPulseEngineTests(unittest.TestCase):
                     (555, (self.now - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ"), "QUIET-HOST", "Application", "CustomApp", 1000, "Warning", "Single transient warning"),
                 )
 
-        res = analyzer.run_analysis(db_path=self.db_path, window_hours=24, cooldown_minutes=30, now_dt=self.now)
+        res = analyzer.run_analysis(db_path=self.db_path, window_hours=24, cooldown_minutes=30, now_dt=self.now, lang="en")
         self.assertEqual(res["hosts"], 1)
         self.assertEqual(res["created"], 0)
         self.assertEqual(res["pending_notifications"], 0)
@@ -117,7 +123,7 @@ class SysPulseEngineTests(unittest.TestCase):
             with conn:
                 conn.execute(
                     "INSERT INTO alerts (created_at, host, rule_key, fingerprint, severity, summary, remediation_hint, notified) VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
-                    ("2026-12-11T12:00:00Z", "NDC-DISK-01", "disk_critical", "NDC-DISK-01:disk_critical", "critical", "Disk %93.4", "Clean logs"),
+                    ("2026-12-11T12:00:00Z", "NDC-DISK-01", "disk_critical", "NDC-DISK-01:disk_critical", "critical", "Disk 93.4%", "Clean logs"),
                 )
 
         with patch.dict(os.environ, {"SYSPULSE_WEBHOOK_URL": "https://example.invalid/hook"}, clear=False):
