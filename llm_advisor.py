@@ -38,7 +38,7 @@ def build_masked_incident_payload(
         hosts.append(str(alert["host"]))
 
     lines = [
-        f"Kural: {alert.get('rule_key', 'unknown')} | Seviye: {alert.get('severity', 'unknown')}",
+        f"Kural: {alert.get('rule_key', 'unknown')} | Seviye: {alert.get('severity', 'unknown')} | Sunucu: [HOST]",
         f"Özet: {sanitize_text(str(alert.get('summary', '')), hosts)}",
         f"Kural Önerisi: {sanitize_text(str(alert.get('remediation_hint', '')), hosts)}",
         "Son İlişkili Olaylar (Maks 5):",

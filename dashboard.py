@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -107,28 +108,30 @@ def render_app() -> None:
     st.title("SysPulse - Sistem Sağlığı ve Log Anomali Paneli")
     st.caption("Windows Event Viewer kritik olayları, kaynak kullanımı ve deterministik kök neden uyarıları.")
 
+    active_db = Path(os.environ.get("SYSPULSE_DB_PATH", str(DB_PATH)))
+
     with st.sidebar:
         st.header("Kontroller")
         window_hours = st.selectbox("Zaman Penceresi (Saat)", options=[6, 24, 72], index=1)
-        data = load_dashboard_data(DB_PATH, window_hours=int(window_hours))
+        data = load_dashboard_data(active_db, window_hours=int(window_hours))
         hosts = sorted(set(data["fleet_df"]["host"].tolist()) | set(data["alerts_df"]["host"].tolist()))
         selected_host = st.selectbox("Sunucu / Makine", options=["Tümü"] + hosts)
 
         if st.button("Analizi Çalıştır"):
-            res = analyzer.run_analysis(DB_PATH, window_hours=int(window_hours))
+            res = analyzer.run_analysis(active_db, window_hours=int(window_hours))
             st.success(f"Yeni alarm: {res['created']} | Susturulan: {res['suppressed']}")
             st.rerun()
 
         if st.button("Sentetik Arıza Yükle"):
-            with closing(sqlite3.connect(DB_PATH)) as conn:
+            with closing(sqlite3.connect(active_db)) as conn:
                 with conn:
                     conn.executescript(SCHEMA_SQL)
                     simulator.seed_scenarios(conn)
-            analyzer.run_analysis(DB_PATH, window_hours=int(window_hours))
+            analyzer.run_analysis(active_db, window_hours=int(window_hours))
             st.rerun()
 
         if st.button("Sentetik Veriyi Temizle"):
-            with closing(sqlite3.connect(DB_PATH)) as conn:
+            with closing(sqlite3.connect(active_db)) as conn:
                 with conn:
                     conn.executescript(SCHEMA_SQL)
                     simulator.reset_synthetic(conn)
