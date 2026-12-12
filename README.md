@@ -8,7 +8,7 @@ Windows Event Viewer kritik loglarını, sistem kaynak metriklerini ve kritik se
 - [x] İstatistiksel anomali tespiti, Windows Event ID kök neden kural sözlüğü ve SQLite alarm tekilleştirme (cooldown)
 - [x] Tek komutluk sentetik çoklu sunucu arıza üreteci + Telegram/Webhook bildirim tetikleyici
 - [x] Tek sayfalık Streamlit canlı izleme paneli (EN/TR) + isteğe bağlı maskelenmiş (PII temizlenmiş) LLM özeti
-- [ ] 90 saniyelik canlı demo videosu
+- [x] 90 saniyelik canlı demo videosu
 
 ## Mimari Akış
 
@@ -24,6 +24,8 @@ flowchart LR
 ```
 
 ## Ekran Görüntüleri
+
+Canlı Demo Videosu: [docs/demo/syspulse-demo.mp4](docs/demo/syspulse-demo.mp4)
 
 ### 1. Filo Sağlığı, Saatlik Olay Trendi ve Kaynak Kullanımı
 ![SysPulse Genel Bakış ve Filo Sağlığı](docs/screenshots/dashboard-overview.png)
